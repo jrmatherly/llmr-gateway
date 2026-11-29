@@ -416,6 +416,7 @@ export async function handleGatewayRequest(
     return reply.code(beforeRoutingResult.status || 403).send({
       error: {
         message: `Gateway plugin "${beforeRoutingResult.pluginKey}" beforeRouting failed: ${beforeRoutingResult.error}`,
+        ...gatewayPluginFailureCode(beforeRoutingResult.details),
         details: beforeRoutingResult.details
       }
     });
