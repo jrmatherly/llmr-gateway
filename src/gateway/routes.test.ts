@@ -8324,6 +8324,68 @@ export function createGatewayPlugin() {
     }
   });
 
+  it.each([
+    {
+      expected: 'input length and `max_tokens` exceed context limit: 230462 + 32000 > 262144',
+      name: 'answers a /v1/messages 400 in the form Claude Code compacts on',
+      payload: { model: 'glm-5', max_tokens: 32000, messages: [{ role: 'user', content: 'hello' }] },
+      status: 400,
+      url: '/v1/messages'
+    },
+    {
+      expected: /^All target providers failed\. \[openai-main\|/,
+      name: 'keeps the provider summary for a /v1/messages 500',
+      payload: { model: 'glm-5', max_tokens: 32000, messages: [{ role: 'user', content: 'hello' }] },
+      status: 500,
+      url: '/v1/messages'
+    },
+    {
+      expected: /^All target providers failed\. \[openai-main\|/,
+      name: 'keeps the provider summary for a /v1/chat/completions 400',
+      payload: { model: 'glm-5', max_tokens: 32000, messages: [{ role: 'user', content: 'hello' }] },
+      status: 400,
+      url: '/v1/chat/completions'
+    },
+    {
+      expected: /^All target providers failed\. \[openai-main\|/,
+      name: 'keeps the provider summary for a /v1/responses 400',
+      payload: { model: 'glm-5', max_output_tokens: 32000, input: 'hello' },
+      status: 400,
+      url: '/v1/responses'
+    }
+  ])('upstream context-limit refusal: $name', async ({ expected, payload, status, url }) => {
+    const upstreamMessage = "Requested token count exceeds the model's maximum context length of 262144 tokens. "
+      + 'You requested a total of 262462 tokens: 230462 tokens from the input messages and 32000 tokens for the completion.';
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ object: 'error', message: upstreamMessage, type: 'BadRequestError', code: status }),
+      { status, headers: { 'content-type': 'application/json' } }
+    ));
+    vi.stubGlobal('fetch', fetchMock as typeof fetch);
+
+    const config = createConfig([createProviderConfig('openai-main', 'openai_chat_completions', ['glm-5'])]);
+    const app = Fastify({ logger: false });
+    registerGatewayRoutes(app, config, createGatewayRuntime(config));
+    await app.ready();
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url,
+        headers: { 'content-type': 'application/json', 'x-target-provider': 'openai-main' },
+        payload
+      });
+
+      expect(response.statusCode).toBe(status);
+      if (typeof expected === 'string') {
+        expect(JSON.parse(response.body).error.message).toBe(expected);
+      } else {
+        expect(JSON.parse(response.body).error.message).toMatch(expected);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
   it('allows gateway plugins to transform requests and resolve target routes before built-in routing', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const headers = init?.headers as Record<string, string>;

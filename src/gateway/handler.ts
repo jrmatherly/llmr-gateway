@@ -134,7 +134,7 @@ import {
   strictBillingLiveStreamingUnsupportedMessage
 } from './strict-billing';
 import { applyDeferredGatewayIdempotency } from './idempotency';
-import { summarizeProviderAttempts } from './attempt-summary';
+import { finalAttemptContextLimitMessage, summarizeProviderAttempts } from './attempt-summary';
 
 interface ProviderAttemptFailure {
   provider: Provider;
@@ -2122,7 +2122,7 @@ export async function handleGatewayRequest(
     return;
   }
 
-  const fallbackFailure = buildFallbackErrorPayload(targetProviders, attempts);
+  const fallbackFailure = buildFallbackErrorPayload(sourceAdapter.provider, targetProviders, attempts);
   reply.code(fallbackFailure.status);
   const lastAttempt = attempts[attempts.length - 1];
   const lastTraceableAttempt = [...attempts]
@@ -3410,7 +3410,7 @@ async function handleVirtualModelRequest(
     return;
   }
 
-  const fallbackFailure = buildFallbackErrorPayload(targetProviders, attempts);
+  const fallbackFailure = buildFallbackErrorPayload(sourceAdapter.provider, targetProviders, attempts);
   reply.code(fallbackFailure.status);
   const lastAttempt = attempts[attempts.length - 1];
   const lastTraceableAttempt = [...attempts]
@@ -7130,6 +7130,7 @@ function fallbackProviderKey(config: GatewayConfig, target: TargetProviderRoute)
 }
 
 function buildFallbackErrorPayload(
+  sourceProvider: Provider,
   providers: TargetProviderRoute[],
   attempts: ProviderAttemptFailure[],
 ) {
@@ -7152,7 +7153,9 @@ function buildFallbackErrorPayload(
     status,
     payload: {
       error: {
-        message: summary ? `All target providers failed. ${summary}` : 'All target providers failed.',
+        message:
+          (sourceProvider === 'anthropic' && status === 400 ? finalAttemptContextLimitMessage(attemptPayloads) : undefined) ??
+          (summary ? `All target providers failed. ${summary}` : 'All target providers failed.'),
         target_providers: providers.map((item) => item.provider),
         target_provider_names: providers
           .map((item) => item.providerConfig?.name)

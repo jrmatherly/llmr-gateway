@@ -660,6 +660,36 @@ describe('openai embeddings gateway route', () => {
     }
   });
 
+  it('keeps the provider summary when an embeddings upstream reports a context limit', async () => {
+    const upstreamMessage = "This model's maximum context length is 8192 tokens. However, you requested 9000 tokens "
+      + '(8000 in the messages, 1000 in the completion).';
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: { message: upstreamMessage } }, 400)) as typeof fetch);
+
+    const config = createConfig([
+      createProviderConfig('openai-main', ['text-embedding-3-small'], {
+        baseurl: 'https://openai.example/v1',
+        apikey: 'provider-key'
+      })
+    ]);
+    const app = Fastify({ logger: false });
+    registerGatewayRoutes(app, config, createGatewayRuntime(config));
+    await app.ready();
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/embeddings',
+        headers: { 'content-type': 'application/json' },
+        payload: { model: 'openai-main/text-embedding-3-small', input: 'hello' }
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(JSON.parse(response.body).error.message).toMatch(/^All target providers failed\. \[openai-main\|/);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('rejects embeddings requests denied by gateway model policy before upstream dispatch', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock as typeof fetch);
