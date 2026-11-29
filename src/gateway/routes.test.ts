@@ -24,6 +24,7 @@ import type { GatewayPluginOutbox } from '../plugins/events';
 import type {
   GatewayConfig,
   GatewayPluginHttpRoute,
+  GatewayPluginRequestHook,
   GatewayPluginRequestTransform,
   GatewayPluginResponseHook,
   GatewayPluginRouteResolver,
@@ -8173,6 +8174,103 @@ export function createGatewayPlugin() {
         reply: 'hello from upstream',
         model: 'glm-5'
       });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('puts a beforeAuth refusal code at error.code', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock as typeof fetch);
+
+    const config = createConfig([createProviderConfig('openai-main', 'openai_responses', ['glm-5'])]);
+    const runtime = createGatewayRuntime(config);
+    const hook: GatewayPluginRequestHook = {
+      key: 'profile-guard',
+      beforeAuth() {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Model "x" is not allowed for this profile.',
+          details: { code: 'profile_model_not_allowed' }
+        };
+      }
+    };
+    runtime.requestHooks.register(hook);
+
+    const app = Fastify({ logger: false });
+    registerGatewayRoutes(app, config, runtime);
+    await app.ready();
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/responses',
+        headers: {
+          'content-type': 'application/json',
+          'x-target-provider': 'openai-main'
+        },
+        payload: {
+          model: 'x',
+          input: 'hello'
+        }
+      });
+
+      const body = JSON.parse(response.body);
+      expect(response.statusCode).toBe(403);
+      expect(body.error.code).toBe('profile_model_not_allowed');
+      expect(body.error.details).toEqual({ code: 'profile_model_not_allowed' });
+      expect(body.error.message).toMatch(/beforeAuth failed: Model "x" is not allowed for this profile\.$/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('puts a request transform refusal code at error.code', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock as typeof fetch);
+
+    const config = createConfig([createProviderConfig('openai-main', 'openai_responses', ['glm-5'])]);
+    const runtime = createGatewayRuntime(config);
+    const transform: GatewayPluginRequestTransform = {
+      key: 'profile-router',
+      stage: 'beforeRouting',
+      transform() {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Model "x" is not allowed for this profile.',
+          details: { code: 'profile_model_not_allowed' }
+        };
+      }
+    };
+    runtime.requestTransforms.register(transform);
+
+    const app = Fastify({ logger: false });
+    registerGatewayRoutes(app, config, runtime);
+    await app.ready();
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/responses',
+        headers: {
+          'content-type': 'application/json',
+          'x-target-provider': 'openai-main'
+        },
+        payload: {
+          model: 'x',
+          input: 'hello'
+        }
+      });
+
+      const body = JSON.parse(response.body);
+      expect(response.statusCode).toBe(403);
+      expect(body.error.code).toBe('profile_model_not_allowed');
+      expect(body.error.details).toEqual({ code: 'profile_model_not_allowed' });
+      expect(body.error.message).toMatch(/request transform failed: Model "x" is not allowed for this profile\.$/);
+      expect(fetchMock).not.toHaveBeenCalled();
     } finally {
       await app.close();
     }

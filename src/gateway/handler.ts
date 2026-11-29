@@ -8629,9 +8629,16 @@ function sendGatewayPluginHookFailure(
   return reply.code(failure.status || defaultGatewayPluginHookFailureStatus(stage)).send({
     error: {
       message: `Gateway plugin "${failure.pluginKey || stage}" ${stage} failed: ${failure.error}`,
+      ...gatewayPluginFailureCode(failure.details),
       details: failure.details
     }
   });
+}
+
+// The OpenAI SDK reads a refusal's reason from error.code.
+export function gatewayPluginFailureCode(details: unknown): { code?: string } {
+  const code = typeof details === 'object' && details !== null ? (details as { code?: unknown }).code : undefined;
+  return typeof code === 'string' ? { code } : {};
 }
 
 function defaultGatewayPluginHookFailureStatus(stage: string): number {

@@ -27,7 +27,7 @@ import {
   handleXAIVideoGenerationRequest,
   registerOpenAIMediaBodyParsers
 } from './openai-json';
-import { handleGatewayRequest, parseGeminiTail } from './handler';
+import { gatewayPluginFailureCode, handleGatewayRequest, parseGeminiTail } from './handler';
 import { createGatewayIdempotencyPreHandler } from './idempotency';
 import { listGatewayVirtualModelProfiles, type GatewayRuntime } from './runtime';
 import { decodeGatewayVideoId } from './video-compat';
@@ -624,6 +624,7 @@ function createGatewayPluginPreAuthHandler(
     return reply.code(result.status || 403).send({
       error: {
         message: `Gateway plugin "${result.pluginKey}" beforeAuth failed: ${result.error}`,
+        ...gatewayPluginFailureCode(result.details),
         details: result.details
       }
     });
