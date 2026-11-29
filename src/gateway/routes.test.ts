@@ -1452,7 +1452,7 @@ describe('gateway routes protocol conversion', () => {
 
       expect(second.statusCode).toBe(429);
       const secondBody = JSON.parse(second.body);
-      expect(secondBody.error.message).toBe('All target providers failed.');
+      expect(secondBody.error.message).toMatch(/^All target providers failed\./);
       expect(secondBody.error.attempts[0]).toMatchObject({
         stage: 'upstream_concurrency',
         status: 429,
@@ -6821,7 +6821,9 @@ describe('gateway routes protocol conversion', () => {
       expect(response.statusCode).toBe(400);
       expect(fetchMock).not.toHaveBeenCalled();
       const body = JSON.parse(response.body);
-      expect(body.error.message).toBe('All target providers failed.');
+      expect(body.error.message).toBe(
+        `All target providers failed. [openai-main|model_resolution|400] ${body.error.attempts[0].message}`
+      );
       expect(body.error.attempts[0].stage).toBe('model_resolution');
       expect(body.error.attempts[0].message).toContain(
         'Model "gpt-4.1-mini" is not configured for target provider openai-main.'
@@ -9627,7 +9629,7 @@ export function createGatewayPlugin() {
       expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://auth.openai.com/oauth/token');
 
       const payload = JSON.parse(response.body);
-      expect(payload.error.message).toBe('All target providers failed.');
+      expect(payload.error.message).toMatch(/^All target providers failed\./);
       expect(payload.error.attempts?.[0]?.stage).toBe('provider_auth');
       expect(String(payload.error.attempts?.[0]?.message || '')).toContain(
         'missing required scopes'
@@ -12516,7 +12518,7 @@ export function createGatewayPlugin() {
       expect(String(response.headers['content-type'] || '')).not.toContain('text/event-stream');
       expect(fetchMock).toHaveBeenCalledTimes(2);
       const body = JSON.parse(response.body);
-      expect(body.error.message).toBe('All target providers failed.');
+      expect(body.error.message).toMatch(/^All target providers failed\./);
       expect(body.error.attempts[0]).toMatchObject({
         stage: 'upstream_response',
         status: 401
@@ -14094,7 +14096,7 @@ describe('a provider with clientCredentialPassthrough', () => {
 
     expect(response.statusCode).toBe(429);
     const body = JSON.parse(response.body);
-    expect(body.error.message).toBe('All target providers failed.');
+    expect(body.error.message).toMatch(/^All target providers failed\./);
     expect(body.error.attempts[0].details).toEqual(limitBody);
     expect(response.headers['anthropic-ratelimit-unified-status']).toBeUndefined();
   });

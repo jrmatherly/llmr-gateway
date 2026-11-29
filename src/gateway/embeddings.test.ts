@@ -261,7 +261,7 @@ describe('openai embeddings gateway route', () => {
 
       expect(second.statusCode).toBe(429);
       const secondBody = JSON.parse(second.body);
-      expect(secondBody.error.message).toBe('All target providers failed.');
+      expect(secondBody.error.message).toMatch(/^All target providers failed\./);
       expect(secondBody.error.attempts[0]).toMatchObject({
         stage: 'upstream_concurrency',
         status: 429,
@@ -697,7 +697,7 @@ describe('openai embeddings gateway route', () => {
       expect(response.statusCode).toBe(403);
       expect(fetchMock).not.toHaveBeenCalled();
       const body = JSON.parse(response.body);
-      expect(body.error.message).toBe('All target providers failed.');
+      expect(body.error.message).toMatch(/^All target providers failed\./);
       expect(body.error.attempts[0]).toMatchObject({
         provider: 'openai',
         provider_name: 'openai-main',

@@ -134,6 +134,7 @@ import {
   strictBillingLiveStreamingUnsupportedMessage
 } from './strict-billing';
 import { applyDeferredGatewayIdempotency } from './idempotency';
+import { summarizeProviderAttempts } from './attempt-summary';
 
 interface ProviderAttemptFailure {
   provider: Provider;
@@ -7136,24 +7137,26 @@ function buildFallbackErrorPayload(
     last && typeof last.status === 'number' && last.status >= 100 && last.status <= 599
       ? last.status
       : 502;
+  const attemptPayloads = attempts.map((attempt) => ({
+    provider: attempt.provider,
+    provider_name: attempt.providerName,
+    stage: attempt.stage,
+    message: attempt.message,
+    status: attempt.status,
+    details: attempt.details,
+  }));
+  const summary = summarizeProviderAttempts(attemptPayloads);
 
   return {
     status,
     payload: {
       error: {
-        message: 'All target providers failed.',
+        message: summary ? `All target providers failed. ${summary}` : 'All target providers failed.',
         target_providers: providers.map((item) => item.provider),
         target_provider_names: providers
           .map((item) => item.providerConfig?.name)
           .filter(Boolean),
-        attempts: attempts.map((attempt) => ({
-          provider: attempt.provider,
-          provider_name: attempt.providerName,
-          stage: attempt.stage,
-          message: attempt.message,
-          status: attempt.status,
-          details: attempt.details,
-        })),
+        attempts: attemptPayloads,
       },
     },
   };
