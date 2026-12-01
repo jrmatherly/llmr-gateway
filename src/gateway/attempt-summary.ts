@@ -69,8 +69,6 @@ function extractAttemptDetailMessage(details: unknown): string | undefined {
   if (direct) {
     return direct;
   }
-  if (typeof record.error === 'string' && record.error.trim()) return record.error.trim().slice(0, attemptMessageLimit);
-  if (typeof record.detail === 'string' && record.detail.trim()) return record.detail.trim().slice(0, attemptMessageLimit);
   const raw = record.raw;
   if (typeof raw === 'string' && raw.trim()) {
     const parsed = parseSseErrorPayload(raw);
@@ -80,26 +78,20 @@ function extractAttemptDetailMessage(details: unknown): string | undefined {
   return undefined;
 }
 
-// A record with no message of its own takes the message of a nested `error` object, one level down. A top-level `code` is
-// always kept as the label; without one the nested label wins, so Anthropic's top-level `"type": "error"` is not read as the cause.
+// The reason keeps every part a body gives: its own code (or type), the code (or type) of a nested `error` object one level
+// down, and one message. Only a top-level label of plain "error", as Anthropic sends, gives way to the nested one.
 function describeDetailError(record: Record<string, unknown>): string | undefined {
   const ownMessage = trimmedString(record.message);
   const nested = record.error;
   const inner = !ownMessage && typeof nested === 'object' && nested !== null && !Array.isArray(nested)
     ? nested as Record<string, unknown>
     : undefined;
-  const message = ownMessage || trimmedString(inner?.message);
-  const code = primitiveLabel(record.code)
-    ?? primitiveLabel(inner?.code)
-    ?? primitiveLabel(inner?.type)
-    ?? primitiveLabel(record.type);
-  if (message && code) {
-    return `${code}: ${message}`.slice(0, attemptMessageLimit);
-  }
-  if (message) {
-    return message.slice(0, attemptMessageLimit);
-  }
-  return code;
+  const message = ownMessage || trimmedString(inner?.message) || trimmedString(nested) || trimmedString(record.detail);
+  const label = primitiveLabel(record.code) ?? primitiveLabel(record.type);
+  const innerLabel = primitiveLabel(inner?.code) ?? primitiveLabel(inner?.type);
+  const labels = innerLabel && (label === 'error' || label === innerLabel) ? [innerLabel] : [label, innerLabel];
+  const reason = [...labels, message].filter(Boolean).join(': ');
+  return reason ? reason.slice(0, attemptMessageLimit) : undefined;
 }
 
 function trimmedString(value: unknown): string {
