@@ -1,0 +1,108 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import { callUpstream } from './client';
+import { checkProviderHealth } from '../gateway/provider-health-check';
+import type { GatewayConfig, ProviderConfig } from '../types';
+
+const servers: http.Server[] = [];
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
+});
+
+async function serve(handler: http.RequestListener): Promise<string> {
+  const server = http.createServer(handler);
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+async function redirectToCanary(status: number, location?: (canary: string) => string) {
+  const hits: http.IncomingHttpHeaders[] = [];
+  const canary = await serve((req, res) => {
+    hits.push(req.headers);
+    res.end('{}');
+  });
+  const upstream = await serve((req, res) => {
+    req.resume();
+    res.writeHead(status, { location: location ? location(canary) : `${canary}/v1/chat/completions` });
+    res.end('moved');
+  });
+  return { canary, hits, upstream };
+}
+
+describe('upstream redirects', () => {
+  it.each([301, 302, 303, 307, 308])('answers a %i to another host with a 502 and sends nothing there', async (status) => {
+    const { canary, hits, upstream } = await redirectToCanary(status);
+    const response = await callUpstream(
+      `${upstream}/v1/chat/completions`,
+      { 'content-type': 'application/json', 'x-custom-token': 'secret', 'chatgpt-account-id': 'acct' },
+      { model: 'm' },
+      0
+    );
+
+    expect(hits).toEqual([]);
+    expect(response.status).toBe(502);
+    expect(response.headers.get('location')).toBeNull();
+    expect(await response.json()).toEqual({
+      error: {
+        type: 'upstream_redirect',
+        message: `HTTP ${status} redirect to ${canary} not followed. If that is the provider's address, set it as the base URL.`
+      }
+    });
+  });
+
+  it('does not follow a redirect to the same host either', async () => {
+    let calls = 0;
+    const upstream = await serve((req, res) => {
+      req.resume();
+      calls += 1;
+      res.writeHead(307, { location: '/v1/other' });
+      res.end();
+    });
+    const response = await callUpstream(`${upstream}/v1/chat/completions`, {}, { model: 'm' }, 0);
+
+    expect(calls).toBe(1);
+    expect(response.status).toBe(502);
+    expect(await response.text()).toContain(`HTTP 307 redirect to ${upstream}/v1/other not followed.`);
+  });
+
+  it('names no path or query of the redirect target', async () => {
+    const { upstream } = await redirectToCanary(302, (canary) => `${canary}/signed?token=abc`);
+    const response = await callUpstream(`${upstream}/v1/x`, {}, { model: 'm' }, 0);
+
+    expect(await response.text()).not.toContain('token=abc');
+  });
+
+  it('does not retry a redirect even when 502 is a retry status', async () => {
+    let calls = 0;
+    const upstream = await serve((req, res) => {
+      req.resume();
+      calls += 1;
+      res.writeHead(307, { location: 'http://127.0.0.1:9/x' });
+      res.end();
+    });
+    const response = await callUpstream(`${upstream}/v1/x`, {}, { model: 'm' }, 0, undefined, undefined, {
+      enabled: true,
+      maxAttempts: 3,
+      baseDelayMs: 1,
+      retryStatusCodes: [502]
+    });
+
+    expect(response.status).toBe(502);
+    expect(calls).toBe(1);
+  });
+
+  it('the provider health check does not follow a redirect with the key', async () => {
+    const { hits, upstream } = await redirectToCanary(307);
+    const result = await checkProviderHealth(
+      { name: 'stub', type: 'anthropic_messages', baseurl: upstream, apikey: 'secret' } as unknown as ProviderConfig,
+      {} as GatewayConfig,
+      { timeoutMs: 5000 }
+    );
+
+    expect(hits).toEqual([]);
+    expect(result.ok).toBe(false);
+    expect(result.statusCode).toBe(307);
+  });
+});

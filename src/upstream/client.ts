@@ -201,11 +201,16 @@ export async function callUpstream(
           headers: requestHeaders,
           body: serializeUpstreamRequestBody(body, requestOptions?.bodyEncoding, method),
           signal: controller.signal,
+          redirect: 'manual',
           ...(dispatcher ? { dispatcher: dispatcher as unknown as FetchDispatcher } : {})
         };
         const response = dispatcher
           ? await dispatcherFetch(url, fetchInit)
           : await fetch(url, fetchInit);
+        if (response.status >= 300 && response.status < 400 && response.headers.has('location')) {
+          await cancelResponseBody(response);
+          return upstreamRedirectRefusal(response.status, response.headers.get('location') as string, url);
+        }
 
         if (shouldLog && requestLogPayload) {
           const responseBody =
@@ -360,6 +365,20 @@ function normalizeUpstreamAcceptEncoding(value: string, fallback: string): strin
     });
 
   return supportedEncodings.length > 0 ? supportedEncodings.join(', ') : fallback;
+}
+
+function upstreamRedirectRefusal(status: number, location: string, url: string): Response {
+  let target = 'another address';
+  try {
+    const next = new URL(location, url);
+    // Only the provider's own path is shown; another host's path may carry a signed token.
+    target = next.origin === new URL(url).origin ? `${next.origin}${next.pathname}` : next.origin;
+  } catch {}
+  const message = `HTTP ${status} redirect to ${target} not followed. If that is the provider's address, set it as the base URL.`;
+  return new Response(JSON.stringify({ error: { type: 'upstream_redirect', message } }), {
+    status: 502,
+    headers: { 'content-type': 'application/json' }
+  });
 }
 
 function upstreamFetchDispatcher(timeoutMs: number): FetchDispatcher | undefined {

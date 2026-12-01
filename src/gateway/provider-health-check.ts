@@ -53,6 +53,7 @@ export async function checkProviderHealth(
     const response = await fetch(requestResult.value.url, {
       method: 'GET',
       headers: requestResult.value.headers,
+      redirect: 'manual',
       signal: controller.signal
     });
     const latencyMs = Date.now() - startedAt;
