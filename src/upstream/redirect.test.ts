@@ -163,8 +163,13 @@ describe('upstream redirects', () => {
     expect(JSON.stringify(result)).not.toMatch(/secret-key|pass-word/);
   });
 
-  it('writes an address without a password or a key under any spelling', () => {
-    expect(sanitizeUrlForLog('http://user:pass-word@127.0.0.1/v1?api-key=AZ&KEY=UP&model=m'))
-      .toBe('http://***@127.0.0.1/v1?api-key=***&KEY=***&model=m');
+  it.each([
+    ['http://user:pass-word@127.0.0.1/v1?api-key=AZ&KEY=UP&model=m', 'http://***@127.0.0.1/v1?api-key=***&KEY=***&model=m'],
+    ['http://key-as-user@127.0.0.1/v1', 'http://***@127.0.0.1/v1'],
+    ['http://:pass-word@127.0.0.1/v1', 'http://***@127.0.0.1/v1'],
+    ['http://127.0.0.1/v1?x-api-key=A&access-token=B&api_token=C&sig=D&signature=E&secret=F&password=G&client_secret=H', 'http://127.0.0.1/v1?x-api-key=***&access-token=***&api_token=***&sig=***&signature=***&secret=***&password=***&client_secret=***'],
+    ['http://127.0.0.1:99999/v1?key=BADPORT', 'an address that cannot be read']
+  ])('writes the address %s without its password or keys', (address, written) => {
+    expect(sanitizeUrlForLog(address)).toBe(written);
   });
 });

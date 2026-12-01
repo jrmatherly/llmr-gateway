@@ -1,6 +1,7 @@
 // Ported from LLM Router's packages/core/src/gateway/http/error-detail.ts; both must return the same text for the same attempts.
 
 const attemptMessageLimit = 200;
+const attemptLabelLimit = 60;
 const attemptCountLimit = 8;
 const attemptSummarySpacing = ' | ';
 
@@ -87,11 +88,16 @@ function describeDetailError(record: Record<string, unknown>): string | undefine
     ? nested as Record<string, unknown>
     : undefined;
   const message = ownMessage || trimmedString(inner?.message) || trimmedString(nested) || trimmedString(record.detail);
-  const label = primitiveLabel(record.code) ?? primitiveLabel(record.type);
-  const innerLabel = primitiveLabel(inner?.code) ?? primitiveLabel(inner?.type);
-  const labels = innerLabel && (label === 'error' || label === innerLabel) ? [innerLabel] : [label, innerLabel];
-  const reason = [...labels, message].filter(Boolean).join(': ');
-  return reason ? reason.slice(0, attemptMessageLimit) : undefined;
+  const label = detailLabel(record);
+  const innerLabel = inner && detailLabel(inner);
+  const labels = label === innerLabel || (inner && label === 'error') ? [innerLabel] : [label, innerLabel];
+  const reason = [...labels, message].filter(Boolean).join(': ') || label;
+  return reason?.slice(0, attemptMessageLimit);
+}
+
+// Cut so that two labels cannot push the message past the limit.
+function detailLabel(record: Record<string, unknown>): string | undefined {
+  return (primitiveLabel(record.code) ?? primitiveLabel(record.type))?.slice(0, attemptLabelLimit);
 }
 
 function trimmedString(value: unknown): string {

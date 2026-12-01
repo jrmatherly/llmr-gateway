@@ -83,6 +83,14 @@ const sensitiveQueryNames = new Set([
   'api_key',
   'api-key',
   'apikey',
+  'x-api-key',
+  'api_token',
+  'access-token',
+  'sig',
+  'signature',
+  'secret',
+  'password',
+  'client_secret',
   'access_token',
   'authorization',
   'auth'
@@ -889,7 +897,8 @@ export function sanitizeUrlForLog(url: string): string {
     }
     return parsed.toString();
   } catch {
-    return url;
+    // The text may hold a key in a place that cannot be found without parsing it.
+    return 'an address that cannot be read';
   }
 }
 
