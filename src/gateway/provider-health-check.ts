@@ -1,6 +1,7 @@
 import type { GatewayConfig, Provider, ProviderConfig } from '../types';
 import { providerFromProviderType, readFirstNonEmptyString, trimTrailingSlash } from '../utils';
 import { recordProviderHealthFailure, recordProviderHealthResponse } from './provider-health';
+import { upstreamRedirectMessage } from '../upstream/client';
 
 export interface ProviderHealthCheckResult {
   provider: Provider;
@@ -57,6 +58,22 @@ export async function checkProviderHealth(
       signal: controller.signal
     });
     const latencyMs = Date.now() - startedAt;
+    const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+    if (location !== null) {
+      // Recorded as the 502 a model request gets for a redirect, so both paths give the provider one state.
+      recordProviderHealthResponse(providerConfig, 502, latencyMs, new Date(), config.providerHealthCheck?.storage);
+      return {
+        provider,
+        providerName: providerConfig.name,
+        ok: false,
+        statusCode: response.status,
+        latencyMs: providerConfig.health?.latencyMs ?? latencyMs,
+        checkedAt: providerConfig.health?.checkedAt || new Date().toISOString(),
+        health: providerConfig.health,
+        endpoint: requestResult.value.url,
+        error: upstreamRedirectMessage(response.status, location, requestResult.value.url)
+      };
+    }
     recordProviderHealthResponse(providerConfig, response.status, latencyMs, new Date(), config.providerHealthCheck?.storage);
 
     return {

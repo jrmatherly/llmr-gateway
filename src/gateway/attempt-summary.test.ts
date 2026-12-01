@@ -99,6 +99,7 @@ describe('summarizeProviderAttempts with upstream error bodies', () => {
     ['Gemini and Vertex', { error: { code: 400, message: 'API key not valid.', status: 'INVALID_ARGUMENT', details: [] } }, '400: API key not valid.'],
     ['Gemini Interactions', { error: { code: 'invalid_request', message: 'The value is not supported' } }, 'invalid_request: The value is not supported'],
     ['Bedrock', { message: 'Model access denied.' }, 'Model access denied.'],
+    ['a body with its own message and a nested error', { code: 'top_code', message: 'Top', error: { type: 'nested_type', message: 'Nested' } }, 'top_code: Top'],
     ['OpenRouter', { error: { code: 402, message: 'Insufficient credits', metadata: {} } }, '402: Insufficient credits'],
     ['Mistral', { object: 'error', message: 'Invalid model: x', type: 'invalid_request_error', param: 'model', code: 'unknown_model' }, 'unknown_model: Invalid model: x'],
     ['Mistral 422', { detail: 'Validation failed' }, 'Validation failed'],

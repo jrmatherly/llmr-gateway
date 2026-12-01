@@ -57,14 +57,24 @@ describe('upstream redirects', () => {
     const upstream = await serve((req, res) => {
       req.resume();
       calls += 1;
-      res.writeHead(307, { location: '/v1/other' });
+      res.writeHead(307, { location: '/v1/other?token=abc' });
       res.end();
     });
     const response = await callUpstream(`${upstream}/v1/chat/completions`, {}, { model: 'm' }, 0);
+    const text = await response.text();
 
     expect(calls).toBe(1);
     expect(response.status).toBe(502);
-    expect(await response.text()).toContain(`HTTP 307 redirect to ${upstream}/v1/other not followed.`);
+    expect(text).toContain(`HTTP 307 redirect to ${upstream}/v1/other not followed.`);
+    expect(text).not.toContain('token=abc');
+  });
+
+  it('names a redirect target it cannot read as another address', async () => {
+    const { upstream } = await redirectToCanary(302, () => 'http://[');
+    const response = await callUpstream(`${upstream}/v1/x`, {}, { model: 'm' }, 0);
+
+    expect(response.status).toBe(502);
+    expect(await response.text()).toContain('HTTP 302 redirect to another address not followed.');
   });
 
   it('names no path or query of the redirect target', async () => {
@@ -94,15 +104,14 @@ describe('upstream redirects', () => {
   });
 
   it('the provider health check does not follow a redirect with the key', async () => {
-    const { hits, upstream } = await redirectToCanary(307);
-    const result = await checkProviderHealth(
-      { name: 'stub', type: 'anthropic_messages', baseurl: upstream, apikey: 'secret' } as unknown as ProviderConfig,
-      {} as GatewayConfig,
-      { timeoutMs: 5000 }
-    );
+    const { canary, hits, upstream } = await redirectToCanary(307);
+    const providerConfig = { name: 'stub', type: 'anthropic_messages', baseurl: upstream, apikey: 'secret' } as unknown as ProviderConfig;
+    const result = await checkProviderHealth(providerConfig, {} as GatewayConfig, { timeoutMs: 5000 });
 
     expect(hits).toEqual([]);
     expect(result.ok).toBe(false);
     expect(result.statusCode).toBe(307);
+    expect(result.error).toBe(`HTTP 307 redirect to ${canary} not followed. If that is the provider's address, set it as the base URL.`);
+    expect(providerConfig.health).toMatchObject({ status: 'degraded', available: true });
   });
 });
