@@ -1,6 +1,7 @@
 // Ported from LLM Router's packages/core/src/gateway/http/error-detail.ts; both must return the same text for the same attempts.
 
 const attemptMessageLimit = 200;
+const attemptLabelLimit = 60;
 const attemptCountLimit = 8;
 const attemptSummarySpacing = ' | ';
 
@@ -69,8 +70,6 @@ function extractAttemptDetailMessage(details: unknown): string | undefined {
   if (direct) {
     return direct;
   }
-  if (typeof record.error === 'string' && record.error.trim()) return record.error.trim().slice(0, attemptMessageLimit);
-  if (typeof record.detail === 'string' && record.detail.trim()) return record.detail.trim().slice(0, attemptMessageLimit);
   const raw = record.raw;
   if (typeof raw === 'string' && raw.trim()) {
     const parsed = parseSseErrorPayload(raw);
@@ -80,21 +79,29 @@ function extractAttemptDetailMessage(details: unknown): string | undefined {
   return undefined;
 }
 
-// Without a message of its own, the record defers to a nested `error` object, so Anthropic's top-level `"type": "error"` is not read as the cause.
-function describeDetailError(record: Record<string, unknown>, readNested = true): string | undefined {
-  const message = typeof record.message === 'string' ? record.message.trim() : '';
-  if (!message && readNested && typeof record.error === 'object' && record.error !== null && !Array.isArray(record.error)) {
-    const nested = describeDetailError(record.error as Record<string, unknown>, false);
-    if (nested) return nested;
-  }
-  const code = primitiveLabel(record.code) ?? primitiveLabel(record.type);
-  if (message && code) {
-    return `${code}: ${message}`.slice(0, attemptMessageLimit);
-  }
-  if (message) {
-    return message.slice(0, attemptMessageLimit);
-  }
-  return code;
+// The reason keeps every part a body gives: its own code (or type), the code (or type) of a nested `error` object one level
+// down, and one message. Only a top-level label of plain "error", as Anthropic sends, gives way to the nested one.
+function describeDetailError(record: Record<string, unknown>): string | undefined {
+  const ownMessage = trimmedString(record.message);
+  const nested = record.error;
+  const inner = !ownMessage && typeof nested === 'object' && nested !== null && !Array.isArray(nested)
+    ? nested as Record<string, unknown>
+    : undefined;
+  const message = ownMessage || trimmedString(inner?.message) || trimmedString(nested) || trimmedString(record.detail);
+  const label = detailLabel(record);
+  const innerLabel = inner && detailLabel(inner);
+  const labels = label === innerLabel || (inner && label === 'error') ? [innerLabel] : [label, innerLabel];
+  const reason = [...labels, labels.includes(message) ? '' : message].filter(Boolean).join(': ') || label;
+  return reason?.slice(0, attemptMessageLimit);
+}
+
+// Cut so that two labels cannot push the message past the limit.
+function detailLabel(record: Record<string, unknown>): string | undefined {
+  return (primitiveLabel(record.code) ?? primitiveLabel(record.type))?.slice(0, attemptLabelLimit);
+}
+
+function trimmedString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
 }
 
 function parseSseErrorPayload(raw: string): Record<string, unknown> | undefined {

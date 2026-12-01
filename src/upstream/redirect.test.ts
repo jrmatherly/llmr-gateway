@@ -1,9 +1,12 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
-import { callUpstream } from './client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { callUpstream, sanitizeUrlForLog } from './client';
 import { checkProviderHealth } from '../gateway/provider-health-check';
 import type { GatewayConfig, ProviderConfig } from '../types';
+
+// The shared setup maps undici's fetch to the global one; these tests need the fetch the gateway ships.
+vi.unmock('undici');
 
 const servers: http.Server[] = [];
 afterEach(async () => {
@@ -32,13 +35,15 @@ async function redirectToCanary(status: number, location?: (canary: string) => s
 }
 
 describe('upstream redirects', () => {
-  it.each([301, 302, 303, 307, 308])('answers a %i to another host with a 502 and sends nothing there', async (status) => {
+  it.each(
+    [301, 302, 303, 307, 308].flatMap((status) => [[status, 0], [status, 5000]])
+  )('answers a %i to another host with a 502 and sends nothing there (timeout %i)', async (status, timeoutMs) => {
     const { canary, hits, upstream } = await redirectToCanary(status);
     const response = await callUpstream(
       `${upstream}/v1/chat/completions`,
       { 'content-type': 'application/json', 'x-custom-token': 'secret', 'chatgpt-account-id': 'acct' },
       { model: 'm' },
-      0
+      timeoutMs
     );
 
     expect(hits).toEqual([]);
@@ -84,6 +89,21 @@ describe('upstream redirects', () => {
     expect(await response.text()).not.toContain('token=abc');
   });
 
+  it.each([0, 5000])('closes the connection of a redirect whose body never ends (timeout %i)', async (timeoutMs) => {
+    let closed: () => void = () => undefined;
+    const connectionClosed = new Promise<void>((resolve) => { closed = resolve; });
+    const upstream = await serve((req, res) => {
+      req.resume();
+      res.on('close', closed);
+      res.writeHead(307, { location: 'http://127.0.0.1:9/x' });
+      res.write('moved');
+    });
+    const response = await callUpstream(`${upstream}/v1/x`, {}, { model: 'm' }, timeoutMs);
+
+    expect(response.status).toBe(502);
+    await connectionClosed;
+  }, 3000);
+
   it('logs a redirect it does not follow', async () => {
     const { upstream } = await redirectToCanary(307);
     const warnings: unknown[][] = [];
@@ -122,5 +142,44 @@ describe('upstream redirects', () => {
     expect(result.statusCode).toBe(307);
     expect(result.error).toBe(`HTTP 307 redirect to ${canary} not followed. If that is the provider's address, set it as the base URL.`);
     expect(providerConfig.health).toMatchObject({ status: 'degraded', available: true });
+  });
+
+  it.each([
+    ['answers', 200, (upstream: string) => upstream],
+    ['redirects', 307, (upstream: string) => upstream],
+    ['cannot be called', 200, (upstream: string) => upstream.replace('http://', 'http://user:pass-word@')]
+  ])('a provider health check that %s returns no key or password', async (_name, status, baseurl) => {
+    const upstream = await serve((_req, res) => {
+      res.writeHead(status, status === 307 ? { location: 'http://127.0.0.1:9/x' } : {});
+      res.end('{}');
+    });
+    const result = await checkProviderHealth(
+      { name: 'stub', type: 'gemini', baseurl: baseurl(upstream), apikey: 'secret-key' } as unknown as ProviderConfig,
+      { geminiApiVersion: 'v1beta' } as GatewayConfig,
+      { timeoutMs: 5000 }
+    );
+
+    expect(result.endpoint).toContain('/v1beta/models?key=***');
+    expect(JSON.stringify(result)).not.toMatch(/secret-key|pass-word/);
+  });
+
+  it('a provider health check with an address that cannot be read fails that one check', async () => {
+    const result = await checkProviderHealth(
+      { name: 'stub', type: 'gemini', baseurl: 'http://[bad', apikey: 'secret-key' } as unknown as ProviderConfig,
+      { geminiApiVersion: 'v1beta' } as GatewayConfig,
+      { timeoutMs: 5000 }
+    );
+
+    expect(result).toMatchObject({ ok: false, error: 'The base URL cannot be read.' });
+  });
+
+  it.each([
+    ['http://user:pass-word@127.0.0.1/v1?api-key=AZ&KEY=UP&model=m', 'http://***@127.0.0.1/v1?api-key=***&KEY=***&model=m'],
+    ['http://key-as-user@127.0.0.1/v1', 'http://***@127.0.0.1/v1'],
+    ['http://:pass-word@127.0.0.1/v1', 'http://***@127.0.0.1/v1'],
+    ['http://127.0.0.1/v1?x-api-key=A&access-token=B&api_token=C&sig=D&signature=E&secret=F&password=G&client_secret=H', 'http://127.0.0.1/v1?x-api-key=***&access-token=***&api_token=***&sig=***&signature=***&secret=***&password=***&client_secret=***'],
+    ['http://127.0.0.1:99999/v1?key=BADPORT', 'an address that cannot be read']
+  ])('writes the address %s without its password or keys', (address, written) => {
+    expect(sanitizeUrlForLog(address)).toBe(written);
   });
 });

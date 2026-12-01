@@ -81,7 +81,16 @@ const sensitiveQueryNames = new Set([
   'key',
   'token',
   'api_key',
+  'api-key',
   'apikey',
+  'x-api-key',
+  'api_token',
+  'access-token',
+  'sig',
+  'signature',
+  'secret',
+  'password',
+  'client_secret',
   'access_token',
   'authorization',
   'auth'
@@ -874,17 +883,22 @@ function buildUpstreamLogContext(logContext: UpstreamCallLogContext): Record<str
   };
 }
 
-function sanitizeUrlForLog(url: string): string {
+export function sanitizeUrlForLog(url: string): string {
   try {
     const parsed = new URL(url);
-    for (const key of sensitiveQueryNames) {
-      if (parsed.searchParams.has(key)) {
-        parsed.searchParams.set(key, '***');
+    for (const name of new Set(parsed.searchParams.keys())) {
+      if (sensitiveQueryNames.has(name.toLowerCase())) {
+        parsed.searchParams.set(name, '***');
       }
+    }
+    if (parsed.username || parsed.password) {
+      parsed.username = '***';
+      parsed.password = '';
     }
     return parsed.toString();
   } catch {
-    return url;
+    // The text may hold a key in a place that cannot be found without parsing it.
+    return 'an address that cannot be read';
   }
 }
 
