@@ -91,7 +91,7 @@ function describeDetailError(record: Record<string, unknown>): string | undefine
   const label = detailLabel(record);
   const innerLabel = inner && detailLabel(inner);
   const labels = label === innerLabel || (inner && label === 'error') ? [innerLabel] : [label, innerLabel];
-  const reason = [...labels, message].filter(Boolean).join(': ') || label;
+  const reason = [...labels, labels.includes(message) ? '' : message].filter(Boolean).join(': ') || label;
   return reason?.slice(0, attemptMessageLimit);
 }
 

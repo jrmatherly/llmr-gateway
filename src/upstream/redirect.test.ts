@@ -163,6 +163,16 @@ describe('upstream redirects', () => {
     expect(JSON.stringify(result)).not.toMatch(/secret-key|pass-word/);
   });
 
+  it('a provider health check with an address that cannot be read fails that one check', async () => {
+    const result = await checkProviderHealth(
+      { name: 'stub', type: 'gemini', baseurl: 'http://[bad', apikey: 'secret-key' } as unknown as ProviderConfig,
+      { geminiApiVersion: 'v1beta' } as GatewayConfig,
+      { timeoutMs: 5000 }
+    );
+
+    expect(result).toMatchObject({ ok: false, error: 'The base URL cannot be read.' });
+  });
+
   it.each([
     ['http://user:pass-word@127.0.0.1/v1?api-key=AZ&KEY=UP&model=m', 'http://***@127.0.0.1/v1?api-key=***&KEY=***&model=m'],
     ['http://key-as-user@127.0.0.1/v1', 'http://***@127.0.0.1/v1'],

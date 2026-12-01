@@ -112,6 +112,7 @@ describe('summarizeProviderAttempts with upstream error bodies', () => {
     ['a code beside a detail', { code: 'validation_error', detail: 'Validation failed' }, 'validation_error: Validation failed'],
     ['a code longer than a label may be', { code: 'c'.repeat(500) }, 'c'.repeat(60)],
     ['two long labels before a message', { code: 'a'.repeat(190), error: { code: 'b'.repeat(190), message: 'Still shown' } }, `${'a'.repeat(60)}: ${'b'.repeat(60)}: Still shown`],
+    ['a type equal to its error string', { type: 'overloaded', error: 'overloaded' }, 'overloaded'],
     ['a bare type beside a nested message', { type: 'error', error: { message: 'Overloaded' } }, 'Overloaded'],
     ['a bare type beside an empty nested error', { type: 'error', error: {} }, 'error'],
     ['a body with its own message and a nested error', { code: 'top_code', message: 'Top', error: { type: 'nested_type', message: 'Nested' } }, 'top_code: Top'],

@@ -175,9 +175,11 @@ function buildHealthCheckRequest(
     return { ok: false, error: 'GEMINI_API_KEY is missing.' };
   }
 
-  const url = new URL(
-    `${trimTrailingSlash(providerConfig.baseurl || config.geminiBaseUrl)}/${config.geminiApiVersion}/models`
-  );
+  const address = `${trimTrailingSlash(providerConfig.baseurl || config.geminiBaseUrl)}/${config.geminiApiVersion}/models`;
+  if (!URL.canParse(address)) {
+    return { ok: false, error: 'The base URL cannot be read.' };
+  }
+  const url = new URL(address);
   url.searchParams.set('key', apiKey);
   return {
     ok: true,
