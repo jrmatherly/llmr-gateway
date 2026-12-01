@@ -69,8 +69,8 @@ describe('upstream redirects', () => {
     expect(text).not.toContain('token=abc');
   });
 
-  it('names a redirect target it cannot read as another address', async () => {
-    const { upstream } = await redirectToCanary(302, () => 'http://[');
+  it.each(['http://[', 'data:text/plain,x'])('names the redirect target %s as another address', async (location) => {
+    const { upstream } = await redirectToCanary(302, () => location);
     const response = await callUpstream(`${upstream}/v1/x`, {}, { model: 'm' }, 0);
 
     expect(response.status).toBe(502);
@@ -82,6 +82,15 @@ describe('upstream redirects', () => {
     const response = await callUpstream(`${upstream}/v1/x`, {}, { model: 'm' }, 0);
 
     expect(await response.text()).not.toContain('token=abc');
+  });
+
+  it('logs a redirect it does not follow', async () => {
+    const { upstream } = await redirectToCanary(307);
+    const warnings: unknown[][] = [];
+    const logger = { info: () => undefined, warn: (...args: unknown[]) => warnings.push(args) };
+    await callUpstream(`${upstream}/v1/x`, {}, { model: 'm' }, 0, undefined, { logger } as never);
+
+    expect(warnings).toEqual([[expect.objectContaining({ status: 307 }), 'Upstream redirect not followed.']]);
   });
 
   it('does not retry a redirect even when 502 is a retry status', async () => {

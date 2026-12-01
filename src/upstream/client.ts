@@ -209,6 +209,7 @@ export async function callUpstream(
           : await fetch(url, fetchInit);
         if (response.status >= 300 && response.status < 400 && response.headers.has('location')) {
           await cancelResponseBody(response);
+          logContext?.logger?.warn?.({ ...buildUpstreamLogContext(logContext), status: response.status }, 'Upstream redirect not followed.');
           return upstreamRedirectRefusal(response.status, response.headers.get('location') as string, url);
         }
 
@@ -372,7 +373,11 @@ export function upstreamRedirectMessage(status: number, location: string, url: s
   try {
     const next = new URL(location, url);
     // Only the provider's own path is shown; another host's path may carry a signed token.
-    target = next.origin === new URL(url).origin ? `${next.origin}${next.pathname}` : next.origin;
+    if (next.origin === new URL(url).origin) {
+      target = `${next.origin}${next.pathname}`;
+    } else if (next.origin !== 'null') {
+      target = next.origin;
+    }
   } catch {}
   return `HTTP ${status} redirect to ${target} not followed. If that is the provider's address, set it as the base URL.`;
 }
