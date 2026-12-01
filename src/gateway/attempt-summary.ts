@@ -80,14 +80,19 @@ function extractAttemptDetailMessage(details: unknown): string | undefined {
   return undefined;
 }
 
-// Without a message of its own, the record defers to a nested `error` object, so Anthropic's top-level `"type": "error"` is not read as the cause.
-function describeDetailError(record: Record<string, unknown>, readNested = true): string | undefined {
-  const message = typeof record.message === 'string' ? record.message.trim() : '';
-  if (!message && readNested && typeof record.error === 'object' && record.error !== null && !Array.isArray(record.error)) {
-    const nested = describeDetailError(record.error as Record<string, unknown>, false);
-    if (nested) return nested;
-  }
-  const code = primitiveLabel(record.code) ?? primitiveLabel(record.type);
+// A record with no message of its own takes the message of a nested `error` object, one level down. A top-level `code` is
+// always kept as the label; without one the nested label wins, so Anthropic's top-level `"type": "error"` is not read as the cause.
+function describeDetailError(record: Record<string, unknown>): string | undefined {
+  const ownMessage = trimmedString(record.message);
+  const nested = record.error;
+  const inner = !ownMessage && typeof nested === 'object' && nested !== null && !Array.isArray(nested)
+    ? nested as Record<string, unknown>
+    : undefined;
+  const message = ownMessage || trimmedString(inner?.message);
+  const code = primitiveLabel(record.code)
+    ?? primitiveLabel(inner?.code)
+    ?? primitiveLabel(inner?.type)
+    ?? primitiveLabel(record.type);
   if (message && code) {
     return `${code}: ${message}`.slice(0, attemptMessageLimit);
   }
@@ -95,6 +100,10 @@ function describeDetailError(record: Record<string, unknown>, readNested = true)
     return message.slice(0, attemptMessageLimit);
   }
   return code;
+}
+
+function trimmedString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
 }
 
 function parseSseErrorPayload(raw: string): Record<string, unknown> | undefined {
