@@ -69,10 +69,6 @@ function extractAttemptDetailMessage(details: unknown): string | undefined {
   if (direct) {
     return direct;
   }
-  if (typeof record.error === 'object' && record.error !== null && !Array.isArray(record.error)) {
-    const nested = describeDetailError(record.error as Record<string, unknown>);
-    if (nested) return nested;
-  }
   if (typeof record.error === 'string' && record.error.trim()) return record.error.trim().slice(0, attemptMessageLimit);
   if (typeof record.detail === 'string' && record.detail.trim()) return record.detail.trim().slice(0, attemptMessageLimit);
   const raw = record.raw;
@@ -84,8 +80,13 @@ function extractAttemptDetailMessage(details: unknown): string | undefined {
   return undefined;
 }
 
-function describeDetailError(record: Record<string, unknown>): string | undefined {
+// Without a message of its own, the record defers to a nested `error` object, so Anthropic's top-level `"type": "error"` is not read as the cause.
+function describeDetailError(record: Record<string, unknown>, readNested = true): string | undefined {
   const message = typeof record.message === 'string' ? record.message.trim() : '';
+  if (!message && readNested && typeof record.error === 'object' && record.error !== null && !Array.isArray(record.error)) {
+    const nested = describeDetailError(record.error as Record<string, unknown>, false);
+    if (nested) return nested;
+  }
   const code = primitiveLabel(record.code) ?? primitiveLabel(record.type);
   if (message && code) {
     return `${code}: ${message}`.slice(0, attemptMessageLimit);
