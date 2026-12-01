@@ -87,3 +87,27 @@ describe('finalAttemptContextLimitMessage', () => {
     ])).toBeUndefined();
   });
 });
+
+describe('summarizeProviderAttempts with upstream error bodies', () => {
+  it.each([
+    ['Anthropic', { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' }, request_id: 'req_1' }, 'overloaded_error: Overloaded'],
+    ['Anthropic with details', { type: 'error', error: { type: 'rate_limit_error', message: 'You have reached your API usage limits', details: { error_code: 'enforced_spend_limit_reached' } }, request_id: 'req_1' }, 'rate_limit_error: You have reached your API usage limits'],
+    ['OpenAI', { error: { message: 'Invalid model', type: 'invalid_request_error', param: 'model', code: 'model_not_found' } }, 'model_not_found: Invalid model'],
+    ['OpenAI without a code', { error: { message: 'Rate limit reached', type: 'requests', param: null, code: null } }, 'requests: Rate limit reached'],
+    ['OpenAI Responses', { error: { message: 'Unsupported parameter', type: 'invalid_request_error', param: 'temperature', code: 'unsupported_parameter' } }, 'unsupported_parameter: Unsupported parameter'],
+    ['Azure OpenAI', { error: { message: 'Filtered', param: 'prompt', code: 'content_filter', status: 400, innererror: { code: 'ResponsibleAIPolicyViolation' } } }, 'content_filter: Filtered'],
+    ['Gemini and Vertex', { error: { code: 400, message: 'API key not valid.', status: 'INVALID_ARGUMENT', details: [] } }, '400: API key not valid.'],
+    ['Gemini Interactions', { error: { code: 'invalid_request', message: 'The value is not supported' } }, 'invalid_request: The value is not supported'],
+    ['Bedrock', { message: 'Model access denied.' }, 'Model access denied.'],
+    ['OpenRouter', { error: { code: 402, message: 'Insufficient credits', metadata: {} } }, '402: Insufficient credits'],
+    ['Mistral', { object: 'error', message: 'Invalid model: x', type: 'invalid_request_error', param: 'model', code: 'unknown_model' }, 'unknown_model: Invalid model: x'],
+    ['Mistral 422', { detail: 'Validation failed' }, 'Validation failed'],
+    ['Groq', { error: { message: 'Model decommissioned', type: 'invalid_request_error' } }, 'invalid_request_error: Model decommissioned'],
+    ['Ollama', { error: 'model "x" not found' }, 'model "x" not found'],
+    ['an Anthropic SSE error frame', { raw: 'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n' }, 'overloaded_error: Overloaded'],
+    ['an OpenAI Responses SSE error frame', { raw: 'event: error\ndata: {"type":"error","code":"ERR_X","message":"Went wrong","param":null,"sequence_number":1}\n\n' }, 'ERR_X: Went wrong']
+  ])('%s: the summary gives its reason', (_name, details, reason) => {
+    expect(summarizeProviderAttempts([{ provider_name: 'P', stage: 'upstream_response', status: 400, message: 'Upstream request failed.', details }]))
+      .toBe(`[P|upstream_response|400] ${reason}`);
+  });
+});
