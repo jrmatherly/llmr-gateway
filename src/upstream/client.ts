@@ -81,6 +81,7 @@ const sensitiveQueryNames = new Set([
   'key',
   'token',
   'api_key',
+  'api-key',
   'apikey',
   'access_token',
   'authorization',
@@ -877,10 +878,14 @@ function buildUpstreamLogContext(logContext: UpstreamCallLogContext): Record<str
 export function sanitizeUrlForLog(url: string): string {
   try {
     const parsed = new URL(url);
-    for (const key of sensitiveQueryNames) {
-      if (parsed.searchParams.has(key)) {
-        parsed.searchParams.set(key, '***');
+    for (const name of new Set(parsed.searchParams.keys())) {
+      if (sensitiveQueryNames.has(name.toLowerCase())) {
+        parsed.searchParams.set(name, '***');
       }
+    }
+    if (parsed.username || parsed.password) {
+      parsed.username = '***';
+      parsed.password = '';
     }
     return parsed.toString();
   } catch {

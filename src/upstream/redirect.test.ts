@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callUpstream } from './client';
+import { callUpstream, sanitizeUrlForLog } from './client';
 import { checkProviderHealth } from '../gateway/provider-health-check';
 import type { GatewayConfig, ProviderConfig } from '../types';
 
@@ -144,15 +144,27 @@ describe('upstream redirects', () => {
     expect(providerConfig.health).toMatchObject({ status: 'degraded', available: true });
   });
 
-  it('the provider health check returns its address without the key', async () => {
-    const upstream = await serve((_req, res) => res.end('{}'));
+  it.each([
+    ['answers', 200, (upstream: string) => upstream],
+    ['redirects', 307, (upstream: string) => upstream],
+    ['cannot be called', 200, (upstream: string) => upstream.replace('http://', 'http://user:pass-word@')]
+  ])('a provider health check that %s returns no key or password', async (_name, status, baseurl) => {
+    const upstream = await serve((_req, res) => {
+      res.writeHead(status, status === 307 ? { location: 'http://127.0.0.1:9/x' } : {});
+      res.end('{}');
+    });
     const result = await checkProviderHealth(
-      { name: 'stub', type: 'gemini', baseurl: upstream, apikey: 'secret-key' } as unknown as ProviderConfig,
+      { name: 'stub', type: 'gemini', baseurl: baseurl(upstream), apikey: 'secret-key' } as unknown as ProviderConfig,
       { geminiApiVersion: 'v1beta' } as GatewayConfig,
       { timeoutMs: 5000 }
     );
 
-    expect(result.ok).toBe(true);
-    expect(result.endpoint).toBe(`${upstream}/v1beta/models?key=***`);
+    expect(result.endpoint).toContain('/v1beta/models?key=***');
+    expect(JSON.stringify(result)).not.toMatch(/secret-key|pass-word/);
+  });
+
+  it('writes an address without a password or a key under any spelling', () => {
+    expect(sanitizeUrlForLog('http://user:pass-word@127.0.0.1/v1?api-key=AZ&KEY=UP&model=m'))
+      .toBe('http://***@127.0.0.1/v1?api-key=***&KEY=***&model=m');
   });
 });

@@ -97,7 +97,8 @@ export async function checkProviderHealth(
       checkedAt: providerConfig.health?.checkedAt || new Date().toISOString(),
       health: providerConfig.health,
       endpoint: sanitizeUrlForLog(requestResult.value.url),
-      error: error instanceof Error ? error.message : String(error)
+      // fetch quotes the address it refuses, with its key.
+      error: (error instanceof Error ? error.message : String(error)).replaceAll(requestResult.value.url, sanitizeUrlForLog(requestResult.value.url))
     };
   } finally {
     clearTimeout(timeout);
