@@ -1,9 +1,12 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { callUpstream } from './client';
 import { checkProviderHealth } from '../gateway/provider-health-check';
 import type { GatewayConfig, ProviderConfig } from '../types';
+
+// The shared setup maps undici's fetch to the global one; these tests need the fetch the gateway ships.
+vi.unmock('undici');
 
 const servers: http.Server[] = [];
 afterEach(async () => {
@@ -32,13 +35,15 @@ async function redirectToCanary(status: number, location?: (canary: string) => s
 }
 
 describe('upstream redirects', () => {
-  it.each([301, 302, 303, 307, 308])('answers a %i to another host with a 502 and sends nothing there', async (status) => {
+  it.each(
+    [301, 302, 303, 307, 308].flatMap((status) => [[status, 0], [status, 5000]])
+  )('answers a %i to another host with a 502 and sends nothing there (timeout %i)', async (status, timeoutMs) => {
     const { canary, hits, upstream } = await redirectToCanary(status);
     const response = await callUpstream(
       `${upstream}/v1/chat/completions`,
       { 'content-type': 'application/json', 'x-custom-token': 'secret', 'chatgpt-account-id': 'acct' },
       { model: 'm' },
-      0
+      timeoutMs
     );
 
     expect(hits).toEqual([]);
@@ -84,6 +89,21 @@ describe('upstream redirects', () => {
     expect(await response.text()).not.toContain('token=abc');
   });
 
+  it.each([0, 5000])('closes the connection of a redirect whose body never ends (timeout %i)', async (timeoutMs) => {
+    let closed: () => void = () => undefined;
+    const connectionClosed = new Promise<void>((resolve) => { closed = resolve; });
+    const upstream = await serve((req, res) => {
+      req.resume();
+      res.on('close', closed);
+      res.writeHead(307, { location: 'http://127.0.0.1:9/x' });
+      res.write('moved');
+    });
+    const response = await callUpstream(`${upstream}/v1/x`, {}, { model: 'm' }, timeoutMs);
+
+    expect(response.status).toBe(502);
+    await connectionClosed;
+  }, 3000);
+
   it('logs a redirect it does not follow', async () => {
     const { upstream } = await redirectToCanary(307);
     const warnings: unknown[][] = [];
@@ -122,5 +142,17 @@ describe('upstream redirects', () => {
     expect(result.statusCode).toBe(307);
     expect(result.error).toBe(`HTTP 307 redirect to ${canary} not followed. If that is the provider's address, set it as the base URL.`);
     expect(providerConfig.health).toMatchObject({ status: 'degraded', available: true });
+  });
+
+  it('the provider health check returns its address without the key', async () => {
+    const upstream = await serve((_req, res) => res.end('{}'));
+    const result = await checkProviderHealth(
+      { name: 'stub', type: 'gemini', baseurl: upstream, apikey: 'secret-key' } as unknown as ProviderConfig,
+      { geminiApiVersion: 'v1beta' } as GatewayConfig,
+      { timeoutMs: 5000 }
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.endpoint).toBe(`${upstream}/v1beta/models?key=***`);
   });
 });

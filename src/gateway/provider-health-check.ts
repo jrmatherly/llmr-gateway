@@ -1,7 +1,7 @@
 import type { GatewayConfig, Provider, ProviderConfig } from '../types';
 import { providerFromProviderType, readFirstNonEmptyString, trimTrailingSlash } from '../utils';
 import { recordProviderHealthFailure, recordProviderHealthResponse } from './provider-health';
-import { upstreamRedirectMessage } from '../upstream/client';
+import { sanitizeUrlForLog, upstreamRedirectMessage } from '../upstream/client';
 
 export interface ProviderHealthCheckResult {
   provider: Provider;
@@ -70,7 +70,7 @@ export async function checkProviderHealth(
         latencyMs: providerConfig.health?.latencyMs ?? latencyMs,
         checkedAt: providerConfig.health?.checkedAt || new Date().toISOString(),
         health: providerConfig.health,
-        endpoint: requestResult.value.url,
+        endpoint: sanitizeUrlForLog(requestResult.value.url),
         error: upstreamRedirectMessage(response.status, location, requestResult.value.url)
       };
     }
@@ -84,7 +84,7 @@ export async function checkProviderHealth(
       latencyMs: providerConfig.health?.latencyMs ?? latencyMs,
       checkedAt: providerConfig.health?.checkedAt || new Date().toISOString(),
       health: providerConfig.health,
-      endpoint: requestResult.value.url
+      endpoint: sanitizeUrlForLog(requestResult.value.url)
     };
   } catch (error) {
     const latencyMs = Date.now() - startedAt;
@@ -96,7 +96,7 @@ export async function checkProviderHealth(
       latencyMs: providerConfig.health?.latencyMs ?? latencyMs,
       checkedAt: providerConfig.health?.checkedAt || new Date().toISOString(),
       health: providerConfig.health,
-      endpoint: requestResult.value.url,
+      endpoint: sanitizeUrlForLog(requestResult.value.url),
       error: error instanceof Error ? error.message : String(error)
     };
   } finally {

@@ -874,7 +874,7 @@ function buildUpstreamLogContext(logContext: UpstreamCallLogContext): Record<str
   };
 }
 
-function sanitizeUrlForLog(url: string): string {
+export function sanitizeUrlForLog(url: string): string {
   try {
     const parsed = new URL(url);
     for (const key of sensitiveQueryNames) {
